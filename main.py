@@ -1,161 +1,203 @@
 
+from quetthe import make_logs, make_big_logs
 import timeit
 
-from quetthe import (
-    make_logs,
-    make_big_logs,
-    format_time,
-    get_latest_logs,
-    add_swipe,
-    count_card,
-    busiest_hour
-)
+
+def format_time(minute):
+    hour = minute // 60
+    minute = minute % 60
+    return f"{hour:02d}:{minute:02d}"
 
 
-def show_latest(logs):
-    """Hiển thị các lượt quẹt gần nhất."""
+def valid_card(card):
+    return (
+        len(card) == 6
+        and card[:2] == "VT"
+        and card[2:].isdigit()
+    )
+
+
+def valid_time(time_text):
+    if len(time_text) != 5 or time_text[2] != ":":
+        return False
+
+    hour_text = time_text[:2]
+    minute_text = time_text[3:]
+
+    if not hour_text.isdigit() or not minute_text.isdigit():
+        return False
+
+    hour = int(hour_text)
+    minute = int(minute_text)
+
+    return 0 <= hour <= 23 and 0 <= minute <= 59
+
+
+def show_recent(logs):
     try:
-        k_text = input("Nhập số lượt muốn xem: ").strip()
+        k = int(input("Số lượt cần xem: "))
+        if k <= 0:
+            raise ValueError
+    except ValueError:
+        print("Lỗi: Số lượt phải là số nguyên dương")
+        return
 
-        if not k_text.isdigit() or int(k_text) <= 0:
-            raise ValueError("Lỗi: Số lượt phải là số nguyên dương")
-
-        k = int(k_text)
-        latest = get_latest_logs(logs, k)
-
-        print("\nNhật ký quẹt thẻ:")
-
-        for index, record in enumerate(latest, start=1):
-            card_id, minute = record
-            print(
-                f"{index}. {format_time(minute)} | {card_id}"
-            )
-
-    except ValueError as error:
-        print(error)
+    for i, log in enumerate(reversed(logs[-k:]), 1):
+        print(f"{i}. {format_time(log[1])} | {log[0]}")
 
 
-def record_swipe(logs):
-    """Nhập và ghi nhận lượt quẹt mới."""
-    card_id = input("Nhập mã thẻ: ").strip()
-    time_text = input("Nhập giờ quẹt (HH:MM): ").strip()
+def add_log(logs):
+    card = input("Mã thẻ: ").upper()
 
-    try:
-        add_swipe(logs, card_id, time_text)
-        print("Đã ghi nhận lượt quẹt thành công.")
+    if not valid_card(card):
+        print("Lỗi: Mã thẻ phải gồm VT và 4 chữ số")
+        return
 
-    except ValueError as error:
-        print(error)
+    time_text = input("Giờ quẹt (HH:MM): ")
 
+    if not valid_time(time_text):
+        print("Lỗi: Giờ quẹt phải có dạng HH:MM từ 00:00 đến 23:59")
+        return
 
-def lookup_menu(logs):
-    """Menu tra cứu nhật ký."""
-    while True:
-        print("\n===== TRA CỨU =====")
-        print("1. Đếm lượt quẹt của một thẻ")
-        print("2. Tìm khung giờ đông nhất")
-        print("0. Quay lại")
+    hour, minute = map(int, time_text.split(":"))
+    total_minutes = hour * 60 + minute
 
-        choice = input("Chọn chức năng: ").strip()
+    if logs and total_minutes < logs[-1][1]:
+        previous = format_time(logs[-1][1])
+        print(
+            f"Lỗi: Giờ quẹt không được sớm hơn lượt trước ({previous})"
+        )
+        return
 
-        if choice == "1":
-            card_id = input("Nhập mã thẻ cần tra cứu: ").strip()
-
-            try:
-                result = count_card(logs, card_id)
-                print(f"Mã thẻ {card_id.upper()} có {result} lượt quẹt.")
-
-            except ValueError as error:
-                print(error)
-
-        elif choice == "2":
-            result = busiest_hour(logs)
-
-            if result is None:
-                print("Chưa có dữ liệu nhật ký.")
-            else:
-                hour, total = result
-
-                print(
-                    f"Khung giờ đông nhất: "
-                    f"{hour:02d}:00-{hour:02d}:59 "
-                    f"({total} lượt quẹt)"
-                )
-
-        elif choice == "0":
-            break
-
-        else:
-            print("Lựa chọn không hợp lệ.")
+    logs.append([card, total_minutes])
+    print("Đã ghi lượt quẹt mới.")
 
 
-def run_benchmark():
-    """Đo thời gian thực hiện hai thao tác tra cứu."""
+def count_card(logs, card):
+    count = 0
+
+    for log in logs:
+        if log[0] == card:
+            count += 1
+
+    return count
+
+
+def busiest_hour(logs):
+    if not logs:
+        return None, 0
+
+    counts = [0] * 24
+
+    for log in logs:
+        hour = log[1] // 60
+        counts[hour] += 1
+
+    max_hour = 0
+
+    for hour in range(1, 24):
+        if counts[hour] > counts[max_hour]:
+            max_hour = hour
+
+    return max_hour, counts[max_hour]
+
+
+def search_logs(logs):
+    print("1. Số lượt của một thẻ  2. Giờ đông nhất")
+    choice = input("Chọn tra cứu: ")
+
+    if choice == "1":
+        card = input("Mã thẻ: ").upper()
+
+        if not valid_card(card):
+            print("Lỗi: Mã thẻ phải gồm VT và 4 chữ số")
+            return
+
+        count = count_card(logs, card)
+        print(f"Thẻ {card} quẹt {count} lượt.")
+
+    elif choice == "2":
+        if not logs:
+            print("Chưa có lượt quẹt nào.")
+            return
+
+        hour, count = busiest_hour(logs)
+
+        print(
+            f"Giờ đông nhất: {hour:02d}:00-{hour:02d}:59 "
+            f"với {count} lượt."
+        )
+
+    else:
+        print("Lựa chọn không hợp lệ.")
+
+
+def benchmark_count(logs, card):
+    return count_card(logs, card)
+
+
+def benchmark_busy(logs):
+    return busiest_hour(logs)
+
+
+def benchmark():
+    print("n | đếm lượt một thẻ (ms) | giờ đông nhất (ms)")
+
     sizes = [20000, 40000, 80000]
 
-    previous_count_time = None
-    previous_hour_time = None
-
-    print("\n===== BENCHMARK =====")
-    print(
-        "n | đếm lượt một thẻ (ms) | giờ đông nhất (ms)"
-    )
+    previous_count = None
+    previous_busy = None
 
     for n in sizes:
         logs = make_big_logs(n)
 
         count_time = timeit.timeit(
-            lambda: count_card(logs, "VT1024"),
+            lambda: benchmark_count(logs, "VT1024"),
             number=1
         ) * 1000
 
-        hour_time = timeit.timeit(
-            lambda: busiest_hour(logs),
+        busy_time = timeit.timeit(
+            lambda: benchmark_busy(logs),
             number=1
         ) * 1000
 
-        count_result = f"{count_time:.2f}"
-        hour_result = f"{hour_time:.2f}"
+        count_text = f"{count_time:.2f}"
+        busy_text = f"{busy_time:.2f}"
 
-        if previous_count_time is not None:
-            count_ratio = count_time / previous_count_time
-            hour_ratio = hour_time / previous_hour_time
+        if previous_count is not None:
+            count_text += f" (x{count_time / previous_count:.1f})"
+            busy_text += f" (x{busy_time / previous_busy:.1f})"
 
-            count_result += f" (x{count_ratio:.1f})"
-            hour_result += f" (x{hour_ratio:.1f})"
+        print(f"{n} | {count_text} | {busy_text}")
 
-        print(
-            f"{n} | {count_result} | {hour_result}"
-        )
-
-        previous_count_time = count_time
-        previous_hour_time = hour_time
+        previous_count = count_time
+        previous_busy = busy_time
 
 
 def main():
     logs = make_logs()
 
     while True:
-        print("\n===== VIETTEL TOWER ACCESS LOG =====")
-        print("1. Xem nhật ký quẹt thẻ gần nhất")
-        print("2. Ghi nhận lượt quẹt mới")
+        print("\n===== VIETTEL TOWER - NHẬT KÝ QUẸT THẺ =====")
+        print("1. Xem các lượt quẹt gần nhất")
+        print("2. Ghi lượt quẹt mới")
         print("3. Tra cứu")
-        print("4. Benchmark")
+        print("4. Đo hiệu năng")
         print("5. Thoát")
 
-        choice = input("Chọn chức năng (1-5): ").strip()
+        choice = input("Chọn chức năng (1-5): ")
 
         if choice == "1":
-            show_latest(logs)
+            show_recent(logs)
 
         elif choice == "2":
-            record_swipe(logs)
+            add_log(logs)
 
         elif choice == "3":
-            lookup_menu(logs)
+            search_logs(logs)
 
         elif choice == "4":
-            run_benchmark()
+            benchmark()
 
         elif choice == "5":
             print("Đã lưu nhật ký. Tạm biệt!")
@@ -169,3 +211,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
